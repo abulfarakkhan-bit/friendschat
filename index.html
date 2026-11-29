@@ -3912,6 +3912,104 @@ pushTo = async function (uid, title, text, kind) {
     if (g && !document.getElementById("tttVoice")) addBar(g);
   }).observe(document.body, { childList: true });
 })();
+  // ===== 🗣 ভয়েস-চ্যাট: বলে লেখো + অটো-পড়া =====
+(function () {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const form = $("form");
+  const input = $("txt");
+  if (!form || !input) return;
+  const sendBtn = form.querySelector("button[type=submit]") || form.lastElementChild;
+
+  // ---- বলে লেখো ----
+  let lang = "bn-BD", rec = null, listening = false;
+  const mic = document.createElement("button");
+  mic.type = "button";
+  mic.textContent = "🗣";
+  const langBtn = document.createElement("button");
+  langBtn.type = "button";
+  langBtn.textContent = "বাং";
+  langBtn.style.fontSize = "13px";
+  form.insertBefore(langBtn, sendBtn);
+  form.insertBefore(mic, sendBtn);
+
+  langBtn.onclick = () => {
+    lang = lang === "bn-BD" ? "en-US" : "bn-BD";
+    langBtn.textContent = lang === "bn-BD" ? "বাং" : "EN";
+  };
+
+  mic.onclick = () => {
+    if (!SR) { alert("এই ব্রাউজারে বলে লেখা চলে না। ক্রোম ব্যবহার করো।"); return; }
+    if (listening && rec) { rec.stop(); return; }
+    rec = new SR();
+    rec.lang = lang;
+    rec.interimResults = true;
+    rec.continuous = false;
+    const base = input.value ? input.value + " " : "";
+    rec.onstart = () => { listening = true; mic.style.background = "#e53935"; };
+    rec.onresult = (e) => {
+      let t = "";
+      for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript;
+      input.value = base + t;
+    };
+    rec.onerror = (e) => {
+      if (e.error === "no-speech" || e.error === "aborted") return;
+      if (e.error === "not-allowed") alert("মাইকের অনুমতি দাও (ক্রোম সেটিংসে Microphone Allow)");
+      else alert("বলে লেখা থেমে গেছে: " + e.error);
+    };
+    rec.onend = () => { listening = false; mic.style.background = ""; input.focus(); };
+    try { rec.start(); } catch (err) { alert("চালু হয়নি: " + err.message); }
+  };
+
+  // ---- অটো-পড়া ----
+  const head = $("room").querySelector("header");
+  const tts = document.createElement("button");
+  tts.type = "button";
+  let on = localStorage.getItem("tts_on") === "1";
+  function paint() { tts.textContent = on ? "🔊" : "🔈"; }
+  paint();
+  if (head) { if ($("vcall")) head.insertBefore(tts, $("vcall")); else head.appendChild(tts); }
+
+  tts.onclick = () => {
+    on = !on;
+    localStorage.setItem("tts_on", on ? "1" : "0");
+    paint();
+    if (!("speechSynthesis" in window)) { alert("এই ব্রাউজারে পড়ে শোনানো চলে না"); return; }
+    if (on) speak("অটো পড়া চালু");
+    else speechSynthesis.cancel();
+  };
+
+  function speak(text) {
+    try {
+      if (!("speechSynthesis" in window) || !text) return;
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = /[\u0980-\u09FF]/.test(text) ? "bn-BD" : "en-US";
+      speechSynthesis.speak(u);
+    } catch (e) {}
+  }
+
+  function msgText(el) {
+    const d = Array.from(el.children).find((c) => c.tagName === "DIV" && !c.className);
+    if (d && d.textContent.trim()) return d.textContent.trim();
+    if (el.querySelector("audio")) return "ভয়েস মেসেজ এসেছে";
+    if (el.querySelector("img")) return "ছবি এসেছে";
+    if (el.querySelector("video")) return "ভিডিও এসেছে";
+    return "";
+  }
+
+  let lastRoom = null, lastCount = 0, deb = null;
+  new MutationObserver(() => {
+    clearTimeout(deb);
+    deb = setTimeout(() => {
+      const els = Array.from(document.querySelectorAll("#msgs .msg:not(.me)"));
+      if (on && lastRoom === currentRoom && els.length > lastCount && !document.hidden) {
+        speak(msgText(els[els.length - 1]));
+      }
+      lastRoom = currentRoom;
+      lastCount = els.length;
+    }, 400);
+  }).observe($("msgs"), { childList: true });
+})();
   </script>
 </body>
 </html>
