@@ -4010,6 +4010,252 @@ pushTo = async function (uid, title, text, kind) {
     }, 400);
   }).observe($("msgs"), { childList: true });
 })();
+  // ===== 📲 QR ইনভাইট + 📍 বন্ধুদের লাইভ লোকেশন =====
+(function () {
+  function loadScript(src) {
+    return new Promise((res, rej) => {
+      const s = document.createElement("script");
+      s.src = src;
+      s.onload = res;
+      s.onerror = () => rej(new Error("লাইব্রেরি লোড হয়নি, নেট দেখো"));
+      document.head.appendChild(s);
+    });
+  }
+  function loadCss(href) {
+    const l = document.createElement("link");
+    l.rel = "stylesheet";
+    l.href = href;
+    document.head.appendChild(l);
+  }
+  function mkBtn(label, bg) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = label;
+    b.style.cssText = "border:none;border-radius:24px;padding:12px 18px;font-size:16px;color:#fff;background:" + bg;
+    return b;
+  }
+  function overlay(titleText) {
+    const wrap = document.createElement("div");
+    wrap.style.cssText = "position:fixed;inset:0;background:#fff;z-index:50;display:flex;flex-direction:column";
+    const top = document.createElement("div");
+    top.style.cssText = "display:flex;gap:8px;align-items:center;padding:10px;background:#075e54;color:#fff";
+    const back = document.createElement("button");
+    back.type = "button";
+    back.textContent = "←";
+    back.style.cssText = "border:none;background:none;color:#fff;font-size:24px";
+    const t = document.createElement("div");
+    t.textContent = titleText;
+    t.style.cssText = "flex:1;font-weight:bold;font-size:17px";
+    top.appendChild(back);
+    top.appendChild(t);
+    wrap.appendChild(top);
+    document.body.appendChild(wrap);
+    return { wrap: wrap, back: back };
+  }
+
+  const head = $("main") && $("main").querySelector("header");
+  if (!head) return;
+  const logoutBtn = $("logout");
+  const qrB = document.createElement("button");
+  qrB.type = "button";
+  qrB.textContent = "📲";
+  const mapB = document.createElement("button");
+  mapB.type = "button";
+  mapB.textContent = "📍";
+  head.insertBefore(qrB, logoutBtn);
+  head.insertBefore(mapB, logoutBtn);
+
+  // ---------- QR ----------
+  qrB.onclick = async () => {
+    const o = overlay("📲 বন্ধুদের ডাকো");
+    const body = document.createElement("div");
+    body.style.cssText = "flex:1;overflow-y:auto;display:flex;flex-direction:column;align-items:center;gap:14px;padding:20px";
+    o.wrap.appendChild(body);
+
+    const link = location.origin + location.pathname.replace(/index\.html$/, "");
+    const img = document.createElement("img");
+    img.style.cssText = "width:min(78vw,300px);height:min(78vw,300px);image-rendering:pixelated;border:1px solid #ddd;border-radius:12px;background:#fff";
+    const hint = document.createElement("div");
+    hint.textContent = "বন্ধু নিজের ফোনের ক্যামেরা (বা Google Lens) দিয়ে এই কোড স্ক্যান করলেই অ্যাপের লিংক খুলবে";
+    hint.style.cssText = "text-align:center;color:#075e54;font-size:15px";
+    const lk = document.createElement("div");
+    lk.textContent = link;
+    lk.style.cssText = "font-size:13px;color:#667781;word-break:break-all;text-align:center";
+    const shareB = mkBtn("📤 লিংক শেয়ার করো", "#25d366");
+    const scanB = mkBtn("📷 বন্ধুর QR স্ক্যান করো", "#1e88e5");
+    const vid = document.createElement("video");
+    vid.setAttribute("playsinline", "");
+    vid.muted = true;
+    vid.style.cssText = "display:none;width:min(86vw,340px);border-radius:12px;background:#000";
+    body.appendChild(img);
+    body.appendChild(hint);
+    body.appendChild(lk);
+    body.appendChild(shareB);
+    body.appendChild(scanB);
+    body.appendChild(vid);
+
+    let stream = null, scanTimer = null;
+    function stopScan() {
+      clearInterval(scanTimer);
+      if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
+      vid.style.display = "none";
+    }
+    o.back.onclick = () => { stopScan(); o.wrap.remove(); };
+
+    shareB.onclick = async () => {
+      const text = "চলো Friends Chat এ কথা বলি! ক্রোমে খুলে Google দিয়ে ঢোকো: " + link;
+      try {
+        if (navigator.share) { await navigator.share({ title: "Friends Chat", text: text }); return; }
+        await navigator.clipboard.writeText(text);
+        alert("লিংক কপি হয়েছে");
+      } catch (e) {}
+    };
+
+    scanB.onclick = async () => {
+      if (stream) { stopScan(); return; }
+      if (!("BarcodeDetector" in window)) {
+        alert("এই ফোনের ক্রোমে অ্যাপের ভেতর QR পড়া যায় না। ফোনের ক্যামেরা বা Google Lens দিয়ে স্ক্যান করো।");
+        return;
+      }
+      try {
+        const det = new BarcodeDetector({ formats: ["qr_code"] });
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+        vid.srcObject = stream;
+        vid.style.display = "block";
+        await vid.play();
+        scanTimer = setInterval(async () => {
+          try {
+            const codes = await det.detect(vid);
+            if (codes.length) {
+              const v = codes[0].rawValue;
+              stopScan();
+              if (/^https?:\/\//i.test(v) && confirm("এই লিংক খুলবে?\n" + v)) location.href = v;
+              else alert("QR এর লেখা: " + v);
+            }
+          } catch (e) {}
+        }, 500);
+      } catch (e) {
+        stopScan();
+        alert("ক্যামেরা চালু হয়নি: " + e.message);
+      }
+    };
+
+    try {
+      if (!window.qrcode) await loadScript("https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js");
+      const qr = window.qrcode(0, "M");
+      qr.addData(link);
+      qr.make();
+      img.src = qr.createDataURL(8, 4);
+    } catch (e) {
+      hint.textContent = "QR বানানো যায়নি: " + e.message;
+    }
+  };
+
+  // ---------- লাইভ লোকেশন ----------
+  let watchId = null, shareUntil = 0, lastWrite = 0;
+
+  function stopShare() {
+    if (watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
+    shareUntil = 0;
+    if (me) deleteDoc(doc(db, "locations", me.uid)).catch(() => {});
+  }
+  function startShare() {
+    if (!navigator.geolocation) { alert("এই ডিভাইসে লোকেশন চলে না"); return false; }
+    shareUntil = Date.now() + 3600000;
+    lastWrite = 0;
+    watchId = navigator.geolocation.watchPosition((p) => {
+      const now = Date.now();
+      if (now > shareUntil) { stopShare(); return; }
+      if (now - lastWrite < 8000) return;
+      lastWrite = now;
+      setDoc(doc(db, "locations", me.uid), {
+        uid: me.uid, name: me.displayName || "বন্ধু",
+        lat: p.coords.latitude, lng: p.coords.longitude,
+        acc: Math.round(p.coords.accuracy || 0), ts: now, until: shareUntil
+      }).catch(() => {});
+    }, (err) => {
+      alert("লোকেশন পাওয়া যায়নি: " + err.message);
+      stopShare();
+    }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+    return true;
+  }
+  setInterval(() => { if (watchId !== null && Date.now() > shareUntil) stopShare(); }, 30000);
+
+  mapB.onclick = async () => {
+    const o = overlay("📍 বন্ধুদের লোকেশন");
+    const bar = document.createElement("div");
+    bar.style.cssText = "display:flex;flex-direction:column;gap:8px;align-items:center;padding:10px;background:#f0f0f0";
+    const shareBtn = mkBtn("", "#25d366");
+    const info = document.createElement("div");
+    info.style.cssText = "font-size:14px;color:#075e54;text-align:center";
+    bar.appendChild(shareBtn);
+    bar.appendChild(info);
+    const mapDiv = document.createElement("div");
+    mapDiv.style.cssText = "flex:1;min-height:200px";
+    o.wrap.appendChild(bar);
+    o.wrap.appendChild(mapDiv);
+
+    let unsub = null, map = null, fitted = false;
+    const markers = {};
+    o.back.onclick = () => { if (unsub) unsub(); if (map) map.remove(); o.wrap.remove(); };
+
+    function paint() {
+      const on = watchId !== null;
+      shareBtn.textContent = on ? "⏹ শেয়ার বন্ধ করো" : "📍 আমার লোকেশন শেয়ার করো (১ ঘন্টা)";
+      shareBtn.style.background = on ? "#e53935" : "#25d366";
+    }
+    shareBtn.onclick = () => {
+      if (watchId !== null) { stopShare(); }
+      else {
+        if (!confirm("তোমার লোকেশন অ্যাপের সবাই ১ ঘন্টা দেখতে পারবে। শেয়ার করবে?")) return;
+        fitted = false;
+        startShare();
+      }
+      paint();
+    };
+    paint();
+    info.textContent = "ম্যাপ লোড হচ্ছে...";
+
+    try {
+      if (!window.L) {
+        loadCss("https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css");
+        await loadScript("https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js");
+      }
+    } catch (e) { info.textContent = "ম্যাপ লোড হয়নি: " + e.message; return; }
+
+    map = window.L.map(mapDiv).setView([20, 0], 2);
+    window.L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
+    setTimeout(() => { if (map) map.invalidateSize(); }, 300);
+
+    unsub = onSnapshot(collection(db, "locations"), (snap) => {
+      const now = Date.now();
+      const pts = [];
+      const seen = {};
+      snap.forEach((d) => {
+        const u = d.data();
+        if (!u.until || u.until < now || now - u.ts > 30 * 60000) return;
+        seen[u.uid] = true;
+        const ago = Math.max(0, Math.round((now - u.ts) / 60000));
+        const label = (u.uid === me.uid ? "আমি" : u.name) + " · " + (ago < 1 ? "এখন" : ago + " মিনিট আগে");
+        if (markers[u.uid]) {
+          markers[u.uid].setLatLng([u.lat, u.lng]);
+          markers[u.uid].setTooltipContent(label);
+        } else {
+          markers[u.uid] = window.L.circleMarker([u.lat, u.lng], {
+            radius: 11, color: "#ffffff", weight: 3,
+            fillColor: u.uid === me.uid ? "#1e88e5" : "#e53935", fillOpacity: 1
+          }).bindTooltip(label, { permanent: true, direction: "top" }).addTo(map);
+        }
+        pts.push([u.lat, u.lng]);
+      });
+      Object.keys(markers).forEach((k) => {
+        if (!seen[k]) { map.removeLayer(markers[k]); delete markers[k]; }
+      });
+      if (pts.length && !fitted) { fitted = true; map.fitBounds(pts, { padding: [60, 60], maxZoom: 16 }); }
+      info.textContent = pts.length ? pts.length + " জন লোকেশন শেয়ার করছে" : "এখন কেউ লোকেশন শেয়ার করছে না";
+    });
+  };
+})();
   </script>
 </body>
 </html>
