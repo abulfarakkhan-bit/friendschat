@@ -4256,6 +4256,133 @@ pushTo = async function (uid, title, text, kind) {
     });
   };
 })();
+  // ===== 🌙 ডার্ক মোড + 😎 বড় স্টিকার =====
+(function () {
+  // ---------- 🌙 ডার্ক মোড ----------
+  const st = document.createElement("style");
+  st.textContent = [
+    "body.dark{background:#000}",
+    "body.dark #app{background:#0b141a}",
+    "body.dark .list,body.dark #searchWrap,body.dark #bottomNav,body.dark #login,body.dark #profile,body.dark #newChat{background:#111b21!important;color:#e9edef}",
+    "body.dark header{background:#1f2c34!important;color:#e9edef!important}",
+    "body.dark #room header{background:#1f2c34!important}",
+    "body.dark header .title{color:#e9edef!important}",
+    "body.dark header button,body.dark .ibtn{color:#e9edef!important}",
+    "body.dark .nm{color:#e9edef}",
+    "body.dark .item .sub,body.dark .item .pv,body.dark .item .meta .tm{color:#8696a0}",
+    "body.dark #searchBox,body.dark #ncSearch{background:#202c33;color:#e9edef}",
+    "body.dark #room{background:#0b141a!important}",
+    "body.dark .msg{background:#202c33;color:#e9edef}",
+    "body.dark .msg.me{background:#005c4b;color:#e9edef}",
+    "body.dark .msg .n{color:#53bdeb}",
+    "body.dark .msg .t{color:#8696a0}",
+    "body.dark .bar{background:#1f2c34}",
+    "body.dark .bar input[type=text]{background:#2a3942;color:#e9edef}",
+    "body.dark #bottomNav div{color:#8696a0}",
+    "body.dark #bottomNav div.on{color:#e9edef}",
+    "body.dark #bottomNav div.on span{background:#103529}",
+    "body.dark .soon{color:#8696a0}",
+    "body.dark #profile input,body.dark #profile textarea{background:#2a3942;color:#e9edef;border-color:#2a3942}",
+    "body.dark #typing{background:#0b141a;color:#8696a0}",
+    "body.dark .reply{background:rgba(255,255,255,.08);color:#aebac1}"
+  ].join("\n");
+  document.head.appendChild(st);
+
+  const head = $("main") && $("main").querySelector("header");
+  const moon = document.createElement("button");
+  moon.type = "button";
+  function applyDark() {
+    const on = localStorage.getItem("dark") === "1";
+    document.body.classList.toggle("dark", on);
+    moon.textContent = on ? "☀️" : "🌙";
+  }
+  moon.onclick = () => {
+    localStorage.setItem("dark", localStorage.getItem("dark") === "1" ? "0" : "1");
+    applyDark();
+  };
+  if (head) head.insertBefore(moon, $("logout"));
+  applyDark();
+
+  // ---------- 😎 বড় স্টিকার ----------
+  const STICKERS = ["😂", "😍", "🥰", "😎", "🤩", "😭", "😡", "🥳", "👍", "👏", "🙏", "❤️", "🔥", "💯", "🎉", "😴", "🤔", "😅", "🙈", "💪", "🤝", "😘", "🥺", "😜"];
+
+  const fab = document.createElement("button");
+  fab.type = "button";
+  fab.textContent = "😎";
+  fab.style.cssText = "position:fixed;right:14px;bottom:204px;width:46px;height:46px;border-radius:50%;border:none;background:#ffffffee;box-shadow:0 2px 6px rgba(0,0,0,.35);font-size:22px;z-index:7;display:none";
+  document.body.appendChild(fab);
+  setInterval(() => {
+    const ok = $("room") && !$("room").classList.contains("hide") && !document.getElementById("stickerSheet");
+    fab.style.display = ok ? "block" : "none";
+  }, 500);
+
+  fab.onclick = () => {
+    if (!currentRoom || !me) return;
+    const sheet = document.createElement("div");
+    sheet.id = "stickerSheet";
+    sheet.style.cssText = "position:fixed;left:0;right:0;bottom:0;height:46vh;background:#fff;z-index:35;border-radius:18px 18px 0 0;box-shadow:0 -3px 12px rgba(0,0,0,.3);display:flex;flex-direction:column";
+    const bar = document.createElement("div");
+    bar.style.cssText = "display:flex;align-items:center;padding:10px 14px;font-weight:bold;color:#075e54";
+    const t = document.createElement("div");
+    t.textContent = "😎 স্টিকার (চাপলেই চলে যাবে)";
+    t.style.flex = "1";
+    const x = document.createElement("button");
+    x.type = "button";
+    x.textContent = "✖";
+    x.style.cssText = "border:none;background:none;font-size:20px";
+    bar.appendChild(t);
+    bar.appendChild(x);
+    const grid = document.createElement("div");
+    grid.style.cssText = "flex:1;overflow-y:auto;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:6px 10px calc(env(safe-area-inset-bottom,0px) + 10px)";
+    sheet.appendChild(bar);
+    sheet.appendChild(grid);
+    document.body.appendChild(sheet);
+    x.onclick = () => sheet.remove();
+
+    STICKERS.forEach((s) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = s;
+      b.style.cssText = "font-size:42px;border:none;background:#f3f6f4;border-radius:14px;padding:8px 0";
+      b.onclick = async () => {
+        sheet.remove();
+        try {
+          await addDoc(collection(db, "rooms", currentRoom, "messages"), {
+            type: "text", text: s, uid: me.uid,
+            name: me.displayName || me.phoneNumber || "বন্ধু", createdAt: serverTimestamp()
+          });
+          if (typeof pushTo === "function" && otherUid) pushTo(otherUid, me.displayName || "বন্ধু", s, "msg");
+        } catch (e) { alert("স্টিকার যায়নি: " + e.message); }
+      };
+      grid.appendChild(b);
+    });
+  };
+
+  // শুধু ইমোজি থাকলে মেসেজ বড় দেখাবে
+  const EMO = /^(?:\p{Extended_Pictographic}|\uFE0F|\u200D|\s)+$/u;
+  function bigify() {
+    document.querySelectorAll("#msgs .msg").forEach((el) => {
+      if (el.dataset.big) return;
+      const txtEl = Array.from(el.children).find((c) => c.tagName === "DIV" && !c.className && c.textContent.trim());
+      if (!txtEl || !txtEl.firstChild) return;
+      const raw = (txtEl.firstChild.nodeValue || "").trim();
+      el.dataset.big = "1";
+      if (raw && raw.length <= 8 && EMO.test(raw)) {
+        txtEl.style.fontSize = "52px";
+        txtEl.style.lineHeight = "1.1";
+        el.style.background = "transparent";
+        el.style.boxShadow = "none";
+      }
+    });
+  }
+  let deb = null;
+  if ($("msgs")) {
+    new MutationObserver(() => {
+      clearTimeout(deb);
+      deb = setTimeout(bigify, 250);
+    }).observe($("msgs"), { childList: true });
+  }
+})();
   </script>
 </body>
 </html>
