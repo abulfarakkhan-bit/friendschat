@@ -4383,6 +4383,162 @@ pushTo = async function (uid, title, text, kind) {
     }).observe($("msgs"), { childList: true });
   }
 })();
+  // ===== ✨ AI সহায়ক: সারাংশ · উত্তর বাছাই · লেখা ঠিক · ভদ্র করা =====
+(function () {
+  async function ask(messages) {
+    const url = typeof AI_URL !== "undefined" ? AI_URL : "";
+    if (!url || url.indexOf("http") !== 0) throw new Error("AI সার্ভারের ঠিকানা (AI_URL) বসানো নেই");
+    const idToken = await me.getIdToken();
+    const r = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: "chat", messages: messages, idToken: idToken })
+    });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || "উত্তর আসেনি");
+    return j.text;
+  }
+
+  function chatLines() {
+    const friend = ($("roomName") && $("roomName").textContent.trim()) || "বন্ধু";
+    const lines = [];
+    document.querySelectorAll("#msgs .msg").forEach((el) => {
+      const txtEl = Array.from(el.children).find((c) => c.tagName === "DIV" && !c.className && c.textContent.trim());
+      if (!txtEl || !txtEl.firstChild) return;
+      const text = (txtEl.firstChild.nodeValue || "").trim();
+      if (!text) return;
+      lines.push((el.classList.contains("me") ? "আমি" : friend) + ": " + text.slice(0, 300));
+    });
+    return lines;
+  }
+  function chunks(lines) {
+    const out = [];
+    let cur = "";
+    lines.forEach((l) => {
+      if (cur && (cur + "\n" + l).length > 560) { out.push(cur); cur = l; }
+      else cur = cur ? cur + "\n" + l : l;
+    });
+    if (cur) out.push(cur);
+    return out.slice(-6);
+  }
+  function asMessages(lines, instruction) {
+    return chunks(lines).map((c) => ({ role: "user", content: c })).concat([{ role: "user", content: instruction }]);
+  }
+
+  const roomHead = $("room") && $("room").querySelector("header");
+  if (!roomHead) return;
+  const hub = document.createElement("button");
+  hub.type = "button";
+  hub.textContent = "✨";
+  hub.title = "AI সহায়ক";
+  roomHead.insertBefore(hub, $("vcall") || null);
+
+  function btn(label, bg, color) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = label;
+    b.style.cssText = "border:none;border-radius:14px;padding:13px 14px;font-size:16px;text-align:left;background:" + bg + ";color:" + (color || "#111");
+    return b;
+  }
+
+  hub.onclick = () => {
+    if (document.getElementById("aiHub")) return;
+    const sheet = document.createElement("div");
+    sheet.id = "aiHub";
+    sheet.style.cssText = "position:fixed;left:0;right:0;bottom:0;max-height:80vh;background:#fff;color:#111;z-index:36;border-radius:18px 18px 0 0;box-shadow:0 -3px 12px rgba(0,0,0,.3);display:flex;flex-direction:column";
+    const bar = document.createElement("div");
+    bar.style.cssText = "display:flex;align-items:center;padding:12px 14px;font-weight:bold;color:#075e54;font-size:17px";
+    const t = document.createElement("div");
+    t.textContent = "✨ AI সহায়ক";
+    t.style.flex = "1";
+    const x = document.createElement("button");
+    x.type = "button";
+    x.textContent = "✖";
+    x.style.cssText = "border:none;background:none;font-size:20px";
+    bar.appendChild(t);
+    bar.appendChild(x);
+    const box = document.createElement("div");
+    box.style.cssText = "overflow-y:auto;padding:4px 14px calc(env(safe-area-inset-bottom,0px) + 14px);display:flex;flex-direction:column;gap:10px";
+    sheet.appendChild(bar);
+    sheet.appendChild(box);
+    document.body.appendChild(sheet);
+    x.onclick = () => sheet.remove();
+
+    const note = document.createElement("div");
+    note.textContent = "মনে রাখো: বোতাম চাপলে শুধু তখনকার লেখা AI সার্ভারে যায়। AI ভুলও করতে পারে।";
+    note.style.cssText = "font-size:12px;color:#667781";
+
+    const result = document.createElement("div");
+    result.style.cssText = "display:flex;flex-direction:column;gap:8px";
+
+    function show(textOrNode) {
+      result.textContent = "";
+      if (typeof textOrNode === "string") {
+        const d = document.createElement("div");
+        d.textContent = textOrNode;
+        d.style.cssText = "background:#f1f8f4;border-radius:12px;padding:12px;white-space:pre-wrap;line-height:1.5";
+        result.appendChild(d);
+      } else result.appendChild(textOrNode);
+    }
+    async function run(job) {
+      show("AI ভাবছে...");
+      try { await job(); } catch (e) { show("হয়নি: " + e.message); }
+    }
+
+    const inp = $("txt");
+
+    const bSum = btn("📝 এই চ্যাটের সারাংশ", "#e8f5e9");
+    bSum.onclick = () => run(async () => {
+      const lines = chatLines();
+      if (lines.length < 2) throw new Error("সারাংশ করার মতো যথেষ্ট মেসেজ নেই");
+      const out = await ask(asMessages(lines, "উপরের চ্যাটটা পড়ে বাংলায় ৩-৪ লাইনে সারাংশ দাও। কোনো সিদ্ধান্ত বা করণীয় থাকলে আলাদা লাইনে 'করণীয়:' লিখে বলো।"));
+      show(out);
+    });
+
+    const bRep = btn("💡 শেষ মেসেজের উত্তর বাছাই", "#e3f2fd");
+    bRep.onclick = () => run(async () => {
+      const lines = chatLines();
+      if (!lines.length) throw new Error("কোনো মেসেজ নেই");
+      const out = await ask(asMessages(lines, "উপরের চ্যাটের শেষ মেসেজের উত্তরে আমি কী লিখতে পারি? একই ভাষা ও সুরে ৩টা ছোট উত্তর দাও, প্রতিটা আলাদা লাইনে, নম্বর বা ব্যাখ্যা ছাড়া।"));
+      const opts = out.split("\n").map((s) => s.replace(/^[\s\-\*\d\.\)]+/, "").replace(/^["“]|["”]$/g, "").trim()).filter((s) => s).slice(0, 3);
+      if (!opts.length) throw new Error("উত্তর বানানো যায়নি");
+      const wrap = document.createElement("div");
+      wrap.style.cssText = "display:flex;flex-direction:column;gap:8px";
+      opts.forEach((o) => {
+        const c = btn(o, "#fff");
+        c.style.border = "2px solid #1e88e5";
+        c.onclick = () => { if (inp) { inp.value = o; inp.focus(); } sheet.remove(); };
+        wrap.appendChild(c);
+      });
+      show(wrap);
+    });
+
+    function rewrite(label, bg, instruction) {
+      const b = btn(label, bg);
+      b.onclick = () => run(async () => {
+        const src = inp ? inp.value.trim() : "";
+        if (!src) throw new Error("আগে লেখার বারে কিছু লেখো");
+        const out = (await ask([{ role: "user", content: instruction + "\n" + src.slice(0, 450) }])).trim();
+        const wrap = document.createElement("div");
+        wrap.style.cssText = "display:flex;flex-direction:column;gap:8px";
+        const d = document.createElement("div");
+        d.textContent = out;
+        d.style.cssText = "background:#f1f8f4;border-radius:12px;padding:12px;white-space:pre-wrap;line-height:1.5";
+        const use = btn("✔ এটা ব্যবহার করো", "#25d366", "#fff");
+        use.style.textAlign = "center";
+        use.onclick = () => { if (inp) { inp.value = out; inp.focus(); } sheet.remove(); };
+        wrap.appendChild(d);
+        wrap.appendChild(use);
+        show(wrap);
+      });
+      return b;
+    }
+    const bFix = rewrite("✍️ আমার লেখা ঠিক করো (বানান/ব্যাকরণ)", "#fff3e0", "এই লেখার বানান ও ব্যাকরণ ঠিক করে শুধু ঠিক করা লেখাটা দাও, অন্য কিছু লিখো না:");
+    const bPol = rewrite("🎩 আমার লেখা ভদ্র করে দাও", "#f3e5f5", "এই লেখাটা ভদ্র ও বিনয়ী ভাষায় নতুন করে লিখে দাও, অর্থ বদলাবে না। শুধু নতুন লেখাটা দাও:");
+
+    [bSum, bRep, bFix, bPol, note, result].forEach((e) => box.appendChild(e));
+  };
+})();
   </script>
 </body>
 </html>
